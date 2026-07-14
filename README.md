@@ -27,14 +27,14 @@ flowchart TB
     C[client workload] --> R
 
     subgraph k3s ["single-node k3s · Cilium CNI (kube-proxy replacement) · Hubble eBPF observability"]
-        R["router pod\nprefix-hash / round-robin"]
-        R -->|":8000"| A["vllm-a\nQwen2.5-0.5B · 0.40 util"]
-        R -->|":8000"| B["vllm-b\nQwen2.5-0.5B · 0.40 util"]
-        A <-->|"KV over :65432\n(cachegen, ~4× compressed)"| S["lmcache-server\nshared KV store · CPU-only pod"]
+        R["router pod<br/>prefix-hash / round-robin"]
+        R -->|":8000"| A["vllm-a<br/>Qwen2.5-0.5B · 0.40 util"]
+        R -->|":8000"| B["vllm-b<br/>Qwen2.5-0.5B · 0.40 util"]
+        A <-->|"KV over :65432<br/>(cachegen, ~4× compressed)"| S["lmcache-server<br/>shared KV store · CPU-only pod"]
         B <-->|"KV over :65432"| S
-        A -.->|"KV events\nZMQ :5557"| O
-        B -.->|"KV events\nZMQ :5557"| O
-        O["KV Cache Observatory\nlive dashboard :8080"]
+        A -.->|"KV events<br/>ZMQ :5557"| O
+        B -.->|"KV events<br/>ZMQ :5557"| O
+        O["KV Cache Observatory<br/>live dashboard :8080"]
     end
 
     subgraph GPU ["one RTX 3050 · 6 GB · time-sliced as nvidia.com/gpu: 2 (no memory isolation)"]
