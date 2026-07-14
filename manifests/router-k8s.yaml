@@ -1,0 +1,38 @@
+# Router as a pod (tiny python:3-slim + router.py from a ConfigMap), so Hubble can observe the
+# router -> vLLM pod-to-pod flows. BACKENDS points at the vLLM Service DNS names.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: router
+  namespace: mesh
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: router}
+  template:
+    metadata:
+      labels: {app: router}
+    spec:
+      containers:
+      - name: router
+        image: python:3.12-slim
+        command: ["python", "/app/router.py", "--policy", "prefix-hash", "--port", "9000"]
+        env:
+        - {name: BACKENDS, value: "http://vllm-a:8000,http://vllm-b:8000"}
+        ports:
+        - {containerPort: 9000}
+        volumeMounts:
+        - {name: code, mountPath: /app}
+      volumes:
+      - name: code
+        configMap: {name: router-code}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: router
+  namespace: mesh
+spec:
+  selector: {app: router}
+  ports:
+  - {port: 9000, targetPort: 9000}

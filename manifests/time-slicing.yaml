@@ -1,0 +1,10 @@
+# NVIDIA device-plugin time-slicing config: advertise the single physical GPU as 2 schedulable
+# nvidia.com/gpu units, so two pods can each claim one and share the 6 GB card.
+# No memory isolation between slices -- each vLLM pod's --gpu-memory-utilization cap is what
+# prevents OOM (same as the bare-host mesh).
+version: v1
+sharing:
+  timeSlicing:
+    resources:
+    - name: nvidia.com/gpu
+      replicas: 2

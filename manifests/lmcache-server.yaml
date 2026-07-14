@@ -1,0 +1,38 @@
+# The shared LMCache KV store as a CPU-ONLY pod (no nvidia.com/gpu). This is the piece that
+# proves the store is not a GPU workload: it holds serialized KV in host RAM and serves it to
+# whichever vLLM pod asks. Same lmcache/vllm-openai image as the vLLM pods (already cached),
+# but the entrypoint is overridden to run lmcache_server instead of vLLM.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lmcache-server
+  namespace: mesh
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: lmcache-server}
+  template:
+    metadata:
+      labels: {app: lmcache-server}
+    spec:
+      containers:
+      - name: lmcache-server
+        image: lmcache/vllm-openai:v0.5.1
+        command: ["lmcache_server", "0.0.0.0", "65432"]
+        env:
+        - {name: PYTHONHASHSEED, value: "0"}
+        ports:
+        - {containerPort: 65432}
+        resources:
+          requests: {cpu: "1", memory: "2Gi"}
+          limits: {cpu: "2", memory: "4Gi"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lmcache-server
+  namespace: mesh
+spec:
+  selector: {app: lmcache-server}
+  ports:
+  - {port: 65432, targetPort: 65432}

@@ -1,0 +1,77 @@
+# NVIDIA DCGM exporter — exposes GPU metrics as Prometheus metrics on :9400, labeled by pod
+# (via the kubelet pod-resources API). DaemonSet (one per GPU node). CPU-cheap, no GPU memory.
+#
+# CAVEAT for THIS box: the GPU is TIME-SLICED (no MIG/isolation), so device-level metrics like
+# framebuffer-used are reported PER PHYSICAL GPU, not split per pod. DCGM will label them with a
+# pod, but the memory number is the whole card's. For true per-pod GPU memory on a shared card,
+# the nvidia-smi per-process + cgroup map is more accurate. DCGM shines for util/temp/power/clocks
+# as first-class, scrape-able metrics.
+apiVersion: v1
+kind: Namespace
+metadata: {name: monitoring}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dcgm-counters
+  namespace: monitoring
+data:
+  # Safe subset for a consumer RTX 3050 (skip DCGM_FI_PROF_* — those need datacenter GPUs and
+  # would just log errors here).
+  # NOTE: descriptions must NOT contain commas (3-field CSV; a comma = "wrong number of fields").
+  counters.csv: |
+    DCGM_FI_DEV_FB_USED,        gauge, Framebuffer memory used in MiB (per physical GPU under time-slicing)
+    DCGM_FI_DEV_FB_FREE,        gauge, Framebuffer memory free in MiB
+    DCGM_FI_DEV_GPU_UTIL,       gauge, GPU utilization percent
+    DCGM_FI_DEV_MEM_COPY_UTIL,  gauge, Memory-copy utilization percent
+    DCGM_FI_DEV_GPU_TEMP,       gauge, GPU temperature in C
+    DCGM_FI_DEV_POWER_USAGE,    gauge, Power draw in W
+    DCGM_FI_DEV_SM_CLOCK,       gauge, SM clock in MHz
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dcgm-exporter
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: dcgm-exporter}
+  template:
+    metadata:
+      labels: {app: dcgm-exporter}
+    spec:
+      runtimeClassName: nvidia
+      containers:
+      - name: dcgm-exporter
+        image: nvcr.io/nvidia/k8s/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04
+        args: ["-f", "/etc/dcgm-exporter/counters.csv", "-k"]   # -k = attach pod/namespace labels
+        env:
+        - {name: NVIDIA_VISIBLE_DEVICES, value: "all"}
+        - {name: NVIDIA_DRIVER_CAPABILITIES, value: "all"}
+        - {name: DCGM_EXPORTER_LISTEN, value: ":9400"}
+        ports:
+        - {containerPort: 9400, name: metrics}
+        securityContext:
+          privileged: true            # DCGM needs device access on this driver-only laptop
+        resources:
+          requests: {cpu: "50m", memory: "256Mi"}
+          limits: {cpu: "500m", memory: "1Gi"}   # DCGM embedded host-engine needs headroom (256Mi OOMKills)
+        volumeMounts:
+        - {name: pod-resources, mountPath: /var/lib/kubelet/pod-resources, readOnly: true}
+        - {name: counters, mountPath: /etc/dcgm-exporter}
+      volumes:
+      - name: pod-resources
+        hostPath: {path: /var/lib/kubelet/pod-resources}
+      - name: counters
+        configMap: {name: dcgm-counters}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dcgm-exporter
+  namespace: monitoring
+  labels: {app: dcgm-exporter}
+spec:
+  selector: {app: dcgm-exporter}
+  ports:
+  - {name: metrics, port: 9400, targetPort: 9400}

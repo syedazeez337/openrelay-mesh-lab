@@ -1,0 +1,7 @@
+# Cross-instance LMCache config: both vLLM instances attach to the SAME shared store,
+# so one instance can reuse KV another instance produced.
+chunk_size: 256
+local_cpu: true              # per-instance hot tier
+max_local_cpu_size: 2        # GB cap on the local tier (host RAM is tight)
+remote_url: "lm://localhost:65432"   # the shared lmcache_server -- this is what makes it a MESH
+remote_serde: "cachegen"     # serialization for KV crossing the store

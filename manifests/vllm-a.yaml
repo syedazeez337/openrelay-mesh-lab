@@ -1,0 +1,50 @@
+# Single vLLM instance as a k8s Deployment + Service, claiming one time-sliced GPU.
+# First step of the in-cluster mesh: prove vLLM runs in a pod with GPU before scaling to two.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mesh
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-a
+  namespace: mesh
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vllm, instance: a}
+  template:
+    metadata:
+      labels: {app: vllm, instance: a}
+    spec:
+      runtimeClassName: nvidia
+      containers:
+      - name: vllm
+        image: vllm/vllm-openai:v0.22.0
+        args:
+        - "Qwen/Qwen2.5-0.5B-Instruct"
+        - "--gpu-memory-utilization=0.40"
+        - "--max-model-len=4096"
+        - "--enforce-eager"
+        env:
+        - {name: VLLM_USE_FLASHINFER_SAMPLER, value: "0"}
+        ports:
+        - {containerPort: 8000}
+        resources:
+          limits:
+            nvidia.com/gpu: 1
+        readinessProbe:
+          httpGet: {path: /health, port: 8000}
+          initialDelaySeconds: 40
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-a
+  namespace: mesh
+spec:
+  selector: {app: vllm, instance: a}
+  ports:
+  - {port: 8000, targetPort: 8000}

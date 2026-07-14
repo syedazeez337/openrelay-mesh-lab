@@ -1,0 +1,12 @@
+# local environment
+.venv/
+__pycache__/
+*.pyc
+
+# session/agent working files — never publish
+.claude/
+docs/INTERVIEW-PREP.md
+
+# runtime junk
+*.log
+*.pids

@@ -1,0 +1,7 @@
+# Minimal single-instance LMCache config, ONLY for the compatibility smoke test.
+# Local CPU backend only (no remote server) -- we are just checking that
+# LMCacheConnectorV1 initializes against vLLM 0.22.0 without crashing.
+# The real cross-instance config (with remote_url) lives in CLUSTER-B-PLAN.md.
+chunk_size: 256
+local_cpu: true
+max_local_cpu_size: 1   # GB -- keep host RAM use tiny for the test

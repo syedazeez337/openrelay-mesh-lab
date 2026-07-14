@@ -1,0 +1,18 @@
+# LMCache client config mounted into the vLLM pods. Matches the proven bare-host config
+# (FINDINGS-B / CLUSTER-B-PLAN): local CPU hot tier + a shared remote store that both
+# instances attach to. The remote_url is what turns two isolated caches into a MESH.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lmcache-config
+  namespace: mesh
+data:
+  lmcache.yaml: |
+    chunk_size: 256
+    local_cpu: true
+    max_local_cpu_size: 2
+    remote_url: "lm://lmcache-server:65432"
+    remote_serde: "cachegen"
+    # observability: internal API server -> scheduler :6999, worker0 :7000 (GET /metrics)
+    internal_api_server_enabled: True
+    internal_api_server_port_start: 6999

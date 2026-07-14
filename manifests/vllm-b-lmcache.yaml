@@ -1,0 +1,62 @@
+# vllm-b WITH LMCache. Identical to vllm-a-lmcache.yaml except instance label = b.
+# Same image (cached, no second pull), attaches to the SAME lmcache-server -> can reuse
+# KV that vllm-a produced (the whole point of the mesh).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-b
+  namespace: mesh
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # only 2 GPU slices: surge rollouts deadlock waiting for a free slice
+  selector:
+    matchLabels: {app: vllm, instance: b}
+  template:
+    metadata:
+      labels: {app: vllm, instance: b}
+    spec:
+      runtimeClassName: nvidia
+      containers:
+      - name: vllm
+        image: lmcache/vllm-openai:v0.5.1
+        args:
+        - "Qwen/Qwen2.5-0.5B-Instruct"
+        - "--gpu-memory-utilization=0.40"
+        - "--max-model-len=4096"
+        - "--enforce-eager"
+        - '--kv-transfer-config={"kv_connector":"LMCacheConnectorV1","kv_role":"kv_both","kv_buffer_size":268435456}'
+        - '--kv-events-config={"enable_kv_cache_events":true,"publisher":"zmq","endpoint":"tcp://*:5557","replay_endpoint":"tcp://*:5558","topic":"kv-events"}'
+        env:
+        - {name: VLLM_USE_FLASHINFER_SAMPLER, value: "0"}
+        - {name: LMCACHE_CONFIG_FILE, value: "/etc/lmcache/lmcache.yaml"}
+        - {name: PYTHONHASHSEED, value: "0"}
+        - {name: HF_HUB_OFFLINE, value: "1"}   # model comes from the host cache mount, never HF
+        ports:
+        - {containerPort: 8000}
+        - {containerPort: 5557}   # vLLM KV cache events (ZMQ PUB)
+        - {containerPort: 7000}   # LMCache internal API server (worker0)
+        resources:
+          limits:
+            nvidia.com/gpu: 1
+        volumeMounts:
+        - {name: lmcache-config, mountPath: /etc/lmcache}
+        - {name: hf-cache, mountPath: /root/.cache/huggingface}
+        readinessProbe:
+          httpGet: {path: /health, port: 8000}
+          initialDelaySeconds: 40
+          periodSeconds: 10
+      volumes:
+      - name: lmcache-config
+        configMap: {name: lmcache-config}
+      - name: hf-cache   # host's HF cache: no per-pod re-download, immune to HF 401/rate-limits
+        hostPath: {path: /home/aze/.cache/huggingface, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-b
+  namespace: mesh
+spec:
+  selector: {app: vllm, instance: b}
+  ports:
+  - {port: 8000, targetPort: 8000}

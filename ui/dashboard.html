@@ -1,0 +1,423 @@
+<title>KV Cache Observatory</title>
+<style>
+  :root{
+    --bg:#0a0e13; --panel:#111821; --panel-2:#0d141c; --line:#1e2a36;
+    --text:#cdd9e5; --muted:#7d8b9c; --dim:#556173;
+    --accent:#2dd4bf; --pod-a:#38bdf8; --pod-b:#a78bfa;
+    --good:#4ade80; --warn:#fbbf24; --miss:#fb7185;
+    --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --r:10px;
+  }
+  @media (prefers-color-scheme:light){
+    :root{--bg:#eef2f6;--panel:#ffffff;--panel-2:#f4f7fa;--line:#d7e0ea;
+      --text:#1b2733;--muted:#5a6b7d;--dim:#8794a5;--accent:#0d9488;}
+  }
+  :root[data-theme="dark"]{--bg:#0a0e13;--panel:#111821;--panel-2:#0d141c;--line:#1e2a36;
+    --text:#cdd9e5;--muted:#7d8b9c;--dim:#556173;--accent:#2dd4bf;}
+  :root[data-theme="light"]{--bg:#eef2f6;--panel:#ffffff;--panel-2:#f4f7fa;--line:#d7e0ea;
+    --text:#1b2733;--muted:#5a6b7d;--dim:#8794a5;--accent:#0d9488;}
+
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(1200px 600px at 20% -10%,color-mix(in oklab,var(--pod-a) 8%,transparent),transparent),
+      radial-gradient(1200px 600px at 80% -10%,color-mix(in oklab,var(--pod-b) 8%,transparent),transparent),
+      var(--bg);
+    color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;
+    -webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1500px;margin:0 auto;padding:18px 20px 40px}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .eyebrow{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+
+  /* status bar */
+  .topbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 2px 16px}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em}
+  .brand .sub{color:var(--muted);font-size:12px}
+  .status-chips{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);
+    border-radius:99px;background:var(--panel);font-size:12px;font-family:var(--mono)}
+  .dot{width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in oklab,currentColor 22%,transparent)}
+  .dot.live{background:var(--good);color:var(--good);animation:pulse 2s infinite}
+  .dot.sim{background:var(--warn);color:var(--warn)}
+  @keyframes pulse{50%{opacity:.45}}
+  @media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+
+  /* command bar */
+  .cmd{display:grid;grid-template-columns:1fr auto;gap:12px;background:var(--panel);
+    border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:16px}
+  textarea#prompt{width:100%;min-height:52px;resize:vertical;background:var(--panel-2);color:var(--text);
+    border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:13px}
+  textarea#prompt:focus{outline:2px solid color-mix(in oklab,var(--accent) 60%,transparent);outline-offset:1px}
+  .cmd-side{display:flex;flex-direction:column;gap:8px;min-width:190px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{flex:1;background:var(--panel-2);color:var(--muted);border:0;padding:8px 6px;font-family:var(--mono);
+    font-size:12px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:color-mix(in oklab,var(--accent) 20%,var(--panel));color:var(--text)}
+  .btn{background:var(--accent);color:#04211d;border:0;border-radius:8px;padding:10px 14px;font-weight:650;
+    cursor:pointer;font-size:13px;font-family:var(--sans)}
+  .btn:hover{filter:brightness(1.08)}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:500}
+  .btn.reset{background:transparent;color:var(--miss);border:1px solid color-mix(in oklab,var(--miss) 45%,transparent);font-weight:500}
+  .btn.reset:hover{background:color-mix(in oklab,var(--miss) 12%,transparent);filter:none}
+  .btn:disabled{opacity:.55;cursor:progress}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);opacity:0;
+    background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
+    color:var(--text);padding:10px 16px;border-radius:8px;font-size:13px;font-family:var(--mono);
+    box-shadow:0 8px 30px rgba(0,0,0,.35);transition:opacity .25s,transform .25s;pointer-events:none;z-index:20}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .btn:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* main grid */
+  .grid{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:14px}
+  @media (max-width:1080px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+  .panel.pod{border-top:2px solid var(--pc)}
+  .pod-hd{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+  .pod-hd .name{font-family:var(--mono);font-weight:650;font-size:14px}
+  .pod-hd .name b{color:var(--pc)}
+  .pod-hd .meta{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+  .meters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .meter .lab{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
+  .meter .lab b{color:var(--text);font-family:var(--mono)}
+  .bar{height:7px;border-radius:6px;background:var(--panel-2);overflow:hidden;border:1px solid var(--line)}
+  .bar>i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--pc),color-mix(in oklab,var(--pc) 50%,var(--good)));transition:width .5s}
+
+  .feed{border:1px solid var(--line);border-radius:8px;background:var(--panel-2);height:230px;overflow-y:auto}
+  .feed .row{display:grid;grid-template-columns:auto auto 1fr auto;gap:8px;align-items:center;
+    padding:6px 9px;border-bottom:1px solid color-mix(in oklab,var(--line) 60%,transparent);font-size:12px}
+  .feed .row:last-child{border-bottom:0}
+  .badge{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:5px;border:1px solid transparent;white-space:nowrap}
+  .badge.stored{color:var(--good);border-color:color-mix(in oklab,var(--good) 40%,transparent);background:color-mix(in oklab,var(--good) 10%,transparent)}
+  .badge.removed{color:var(--miss);border-color:color-mix(in oklab,var(--miss) 40%,transparent);background:color-mix(in oklab,var(--miss) 8%,transparent)}
+  .badge.gpu{color:var(--pod-a)}.badge.cpu{color:var(--warn)}
+  .tok{font-family:var(--mono);color:var(--muted);font-size:11px;white-space:nowrap}
+  .txt{font-family:var(--mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
+  .row.removed .txt{opacity:.5;text-decoration:line-through}
+  .lm{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:12px;font-family:var(--mono);font-size:12px}
+  .lm .k{color:var(--muted);font-size:11px}
+  .lm .v{color:var(--text)}
+  .lm .v .u{color:var(--dim);font-size:10px}
+
+  /* center */
+  .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 14px}
+  .tier{font-family:var(--mono);font-size:12px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);color:var(--muted)}
+  .tier.on{color:#06210e;font-weight:650}
+  .tier.on.local{background:var(--good);border-color:var(--good)}
+  .tier.on.remote{background:var(--warn);border-color:var(--warn)}
+  .tier.on.miss{background:var(--miss);border-color:var(--miss);color:#2a0910}
+  .arr{color:var(--dim)}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+  .kpi{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .kpi .n{font-family:var(--mono);font-size:20px;font-weight:650;letter-spacing:-.02em}
+  .kpi .n .u{font-size:11px;color:var(--muted);font-weight:400}
+  .kpi .l{font-size:10.5px;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
+  .out{border:1px solid var(--line);border-radius:8px;background:var(--panel-2);padding:12px;min-height:96px;
+    font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--text)}
+  .out .cursor{display:inline-block;width:8px;height:15px;background:var(--accent);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .store{display:flex;gap:12px;margin-top:14px;align-items:center;padding:11px;border:1px dashed var(--line);border-radius:8px}
+  .store .icon{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;background:color-mix(in oklab,var(--accent) 14%,transparent);color:var(--accent);font-family:var(--mono);font-weight:700}
+  .store .s{font-family:var(--mono);font-size:12px}
+  .store .s b{color:var(--text)}.store .s span{color:var(--muted)}
+
+  /* flows */
+  .feed.flows{height:150px}
+  .flow-src{color:var(--pod-a)}.flow-dst{color:var(--pod-b)}
+  .port-8000{color:var(--accent)}.port-65432{color:var(--warn)}.port-5557{color:var(--muted)}
+
+  /* history */
+  .hist{margin-top:16px}
+  .htbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  .htbl th{text-align:left;color:var(--muted);font-weight:500;font-size:10.5px;letter-spacing:.06em;
+    text-transform:uppercase;padding:7px 10px;border-bottom:1px solid var(--line)}
+  .htbl td{padding:8px 10px;border-bottom:1px solid color-mix(in oklab,var(--line) 55%,transparent);vertical-align:top}
+  .htbl tr:hover td{background:var(--panel-2)}
+  .pill{font-size:10px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);font-family:var(--mono)}
+  .pill.local{color:var(--good);border-color:color-mix(in oklab,var(--good) 45%,transparent)}
+  .pill.remote{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 45%,transparent)}
+  .pill.miss{color:var(--miss);border-color:color-mix(in oklab,var(--miss) 45%,transparent)}
+  .tgt-a{color:var(--pod-a)}.tgt-b{color:var(--pod-b)}
+  .snip{color:var(--muted);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hint{color:var(--dim);font-size:11px;margin-top:10px;font-family:var(--mono)}
+  h2.sec{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+</style>
+
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <h1>KV&nbsp;Cache&nbsp;Observatory</h1>
+      <span class="sub">2× vLLM · LMCache mesh · Qwen2.5-0.5B</span>
+    </div>
+    <div class="status-chips" id="chips">
+      <span class="chip"><span class="dot sim" id="conn-dot"></span><span id="conn-label">design preview</span></span>
+      <span class="chip">GPU <b id="gpu-mem" style="color:var(--text)">5069</b>/6144&nbsp;MiB</span>
+      <span class="chip">store <b id="store-mb" style="color:var(--text)">8.8</b>&nbsp;MB</span>
+    </div>
+  </header>
+
+  <section class="cmd">
+    <textarea id="prompt" placeholder="Type a prompt to send into the mesh…  (Cmd/Ctrl+Enter to send)">Explain how prefix caching reuses KV state across requests, and why redundant prefill is wasteful.</textarea>
+    <div class="cmd-side">
+      <div class="eyebrow">route to</div>
+      <div class="seg" id="target" role="group" aria-label="target engine">
+        <button data-t="a" aria-pressed="true">vLLM A</button>
+        <button data-t="b" aria-pressed="false">vLLM B</button>
+        <button data-t="hash" aria-pressed="false">prefix-hash</button>
+      </div>
+      <button class="btn" id="send">Send prompt</button>
+      <button class="btn ghost" id="demo">Run cache demo</button>
+      <button class="btn reset" id="reset" title="Flush LMCache + shared store and clear the view">Reset caches</button>
+    </div>
+  </section>
+
+  <p class="hint" style="margin:-8px 2px 14px">Cache hits need a <b>shared prefix ≥16 tokens</b> (one block). Send the <b>same long prompt to A twice</b> → GPU-local hit, then <b>to B</b> → LMCache remote fetch. Short/one-off prompts are always a (cheap) prefill. “Run cache demo” walks A→A→B→A.</p>
+
+  <div class="grid">
+    <!-- POD A -->
+    <section class="panel pod" id="pod-a" style="--pc:var(--pod-a)">
+      <div class="pod-hd">
+        <span class="dot live"></span>
+        <span class="name">vLLM · <b>A</b></span>
+        <span class="meta" id="a-meta">2520 MiB · :8000</span>
+      </div>
+      <div class="meters">
+        <div class="meter"><div class="lab"><span>prefix-cache hit</span><b id="a-hit">62%</b></div><div class="bar"><i id="a-hit-bar" style="width:62%"></i></div></div>
+        <div class="meter"><div class="lab"><span title="Cached KV resident in VRAM (from BlockStored/Removed events)">KV resident</span><b id="a-kv" title="">31%</b></div><div class="bar"><i id="a-kv-bar" style="width:31%"></i></div></div>
+      </div>
+      <div class="eyebrow" style="margin-bottom:6px">GPU KV blocks — live</div>
+      <div class="feed" id="a-feed" aria-live="polite"></div>
+      <div class="lm">
+        <div><div class="k">LMCache stored</div><div class="v"><span id="a-stored">2816</span> <span class="u">tok</span></div></div>
+        <div><div class="k">local hits</div><div class="v"><span id="a-lhits">1520</span> <span class="u">tok</span></div></div>
+        <div><div class="k">remote&nbsp;↑ write</div><div class="v"><span id="a-rw">8.8</span> <span class="u">MB</span></div></div>
+        <div><div class="k">remote&nbsp;↓ read</div><div class="v"><span id="a-rr">0.0</span> <span class="u">MB</span></div></div>
+      </div>
+    </section>
+
+    <!-- CENTER -->
+    <section class="panel" id="center">
+      <h2 class="sec">Last request — how it was served</h2>
+      <div class="flow" id="flow">
+        <span class="tier" id="t-local">GPU local hit</span><span class="arr">→</span>
+        <span class="tier" id="t-remote">LMCache remote fetch</span><span class="arr">→</span>
+        <span class="tier" id="t-miss">prefill (miss)</span>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="n" id="k-ttft">—<span class="u"> ms</span></div><div class="l">TTFT</div></div>
+        <div class="kpi"><div class="n" id="k-tps">—<span class="u"> tok/s</span></div><div class="l">throughput</div></div>
+        <div class="kpi"><div class="n" id="k-hit">—<span class="u"> tok</span></div><div class="l">cache hit</div></div>
+      </div>
+      <div class="eyebrow" style="margin-bottom:6px">Output</div>
+      <div class="out" id="out"><span style="color:var(--dim)">Send a prompt to watch the KV cache flow across tiers…</span></div>
+      <div class="store">
+        <div class="icon">KV</div>
+        <div class="s">
+          <div><b>Shared LMCache store</b> <span>· lmcache-server (CPU pod)</span></div>
+          <div><span>holding</span> <b id="store-held">2816 tok · 8.8 MB</b> <span>· cross-instance transfers</span> <b id="store-x">1</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- POD B -->
+    <section class="panel pod" id="pod-b" style="--pc:var(--pod-b)">
+      <div class="pod-hd">
+        <span class="dot live"></span>
+        <span class="name">vLLM · <b>B</b></span>
+        <span class="meta" id="b-meta">2520 MiB · :8000</span>
+      </div>
+      <div class="meters">
+        <div class="meter"><div class="lab"><span>prefix-cache hit</span><b id="b-hit">44%</b></div><div class="bar"><i id="b-hit-bar" style="width:44%"></i></div></div>
+        <div class="meter"><div class="lab"><span title="Cached KV resident in VRAM (from BlockStored/Removed events)">KV resident</span><b id="b-kv" title="">27%</b></div><div class="bar"><i id="b-kv-bar" style="width:27%"></i></div></div>
+      </div>
+      <div class="eyebrow" style="margin-bottom:6px">GPU KV blocks — live</div>
+      <div class="feed" id="b-feed" aria-live="polite"></div>
+      <div class="lm">
+        <div><div class="k">LMCache stored</div><div class="v"><span id="b-stored">0</span> <span class="u">tok</span></div></div>
+        <div><div class="k">local hits</div><div class="v"><span id="b-lhits">0</span> <span class="u">tok</span></div></div>
+        <div><div class="k">remote&nbsp;↑ write</div><div class="v"><span id="b-rw">0.0</span> <span class="u">MB</span></div></div>
+        <div><div class="k">remote&nbsp;↓ read</div><div class="v"><span id="b-rr">4.8</span> <span class="u">MB</span></div></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel hist">
+    <h2 class="sec">Network flows — Cilium / Hubble (eBPF)</h2>
+    <div class="feed flows" id="flows" aria-live="polite">
+      <div class="row"><span class="badge gpu">·</span><span class="tok">—</span>
+        <span class="txt" style="color:var(--dim)">Flows appear when the live server streams from hubble-relay. Send a prompt: UI→vLLM :8000, vLLM→lmcache-server :65432.</span><span class="tok"></span></div>
+    </div>
+  </section>
+
+  <section class="panel hist">
+    <h2 class="sec">Request history</h2>
+    <div style="overflow-x:auto">
+      <table class="htbl">
+        <thead><tr><th>#</th><th>target</th><th>served by</th><th>TTFT</th><th>tok/s</th><th>hit</th><th>prompt → output</th></tr></thead>
+        <tbody id="hist"></tbody>
+      </table>
+    </div>
+    <div class="hint" id="hint">▲ preview data. Run <b>scripts/run_ui.sh</b> and open the served page to stream live from the pods.</div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const snip = (t,n=58)=> t.length>n ? t.slice(0,n-1)+'…' : t;
+  const DOCS = ['The quick brown fox jumps over the lazy dog. ','The lazy dog watched the quick brown fox. ',
+    'A meticulous assistant consults the reference document. ','Kubernetes schedules the pod onto the node. '];
+  let target='a', reqN=0, live=false;
+
+  // ---------- rendering ----------
+  function pushBlock(pod, ev){
+    const feed = $('#'+pod+'-feed');
+    const row = document.createElement('div');
+    row.className = 'row'+(ev.type==='removed'?' removed':'');
+    const med = (ev.medium||'GPU').toLowerCase();
+    row.innerHTML = `<span class="badge ${ev.type}">${ev.type==='stored'?'STORED':'EVICT'}</span>`+
+      `<span class="badge ${med}">${(ev.medium||'GPU')}</span>`+
+      `<span class="txt">${escapeHtml(ev.text||'—')}</span>`+
+      `<span class="tok">${ev.tokens} tok</span>`;
+    feed.prepend(row);
+    while(feed.children.length>40) feed.lastChild.remove();
+  }
+  function escapeHtml(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+  function setMetrics(pod,m){
+    if(m.hit!=null){$('#'+pod+'-hit').textContent=m.hit+'%';$('#'+pod+'-hit-bar').style.width=m.hit+'%';}
+    if(m.kv!=null){const el=$('#'+pod+'-kv');
+      if(m.kvcap){el.textContent=m.kv+'%';$('#'+pod+'-kv-bar').style.width=m.kv+'%';}
+      else if(m.kvres!=null){el.textContent=(m.kvres/1000).toFixed(1)+'k tok';   // capacity unknown
+        $('#'+pod+'-kv-bar').style.width=Math.min(100,m.kvres/300)+'%';}
+      else{el.textContent=m.kv+'%';$('#'+pod+'-kv-bar').style.width=m.kv+'%';}
+      if(m.kvres!=null)el.title=m.kvres+' / '+(m.kvcap||'?')+' tokens cached in VRAM';}
+    if(m.stored!=null)$('#'+pod+'-stored').textContent=m.stored;
+    if(m.lhits!=null)$('#'+pod+'-lhits').textContent=m.lhits;
+    if(m.rw!=null)$('#'+pod+'-rw').textContent=m.rw.toFixed(1);
+    if(m.rr!=null)$('#'+pod+'-rr').textContent=m.rr.toFixed(1);
+    if(m.gpu!=null)$('#'+pod+'-meta').textContent=m.gpu+' MiB · :8000';
+  }
+  function setTier(t){ // 'local' | 'remote' | 'miss'
+    ['local','remote','miss'].forEach(x=>{const el=$('#t-'+x);el.className='tier'+(x===t?' on '+x:'');});
+  }
+  function setKPIs(k){
+    if(k.ttft!=null)$('#k-ttft').innerHTML=k.ttft+'<span class="u"> ms</span>';
+    if(k.tps!=null)$('#k-tps').innerHTML=k.tps+'<span class="u"> tok/s</span>';
+    if(k.hit!=null)$('#k-hit').innerHTML=k.hit+'<span class="u"> tok</span>';
+  }
+  function addHistory(h){
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${h.n}</td><td class="tgt-${h.target}">${h.target.toUpperCase()}</td>`+
+      `<td><span class="pill ${h.tier}">${h.tierLabel}</span></td><td>${h.ttft}</td><td>${h.tps}</td>`+
+      `<td>${h.hit}</td><td class="snip">${escapeHtml(snip(h.prompt,40))} → ${escapeHtml(snip(h.output,40))}</td>`;
+    $('#hist').prepend(tr);
+  }
+
+  // ---------- seed (design preview / offline) ----------
+  function seed(){
+    const a=[['Summarize this reference: The quick brown fox…',368,'GPU','stored'],
+      ['The quick brown fox jumps over the lazy dog. The…',256,'GPU','stored'],
+      ['…lazy dog. The quick brown fox jumps over the…',256,'CPU','stored'],
+      ['[run-2841] You are a meticulous assistant. Ref…',144,'GPU','stored']];
+    a.forEach(x=>pushBlock('a',{text:x[0],tokens:x[1],medium:x[2],type:x[3]}));
+    pushBlock('b',{text:'[cross-instance] pulled from shared store',tokens:1536,medium:'CPU',type:'stored'});
+    pushBlock('b',{text:'The lazy dog watched the quick brown fox. The…',tokens:256,medium:'GPU',type:'stored'});
+    setTier('local');
+    setKPIs({ttft:18,tps:141,hit:1536});
+    $('#out').textContent='The document repeats a single pangram many times; it carries no substantive information to summarize.';
+    [['a','local','18','141','1536','Summarize this reference…','…no substantive information.'],
+     ['b','remote','55','138','1536','Summarize this reference…','…repeated pangram, no info.'],
+     ['a','miss','107','139','0','Explain KV cache eviction…','KV blocks are evicted LRU…']
+    ].forEach((r,i)=>addHistory({n:3-i,target:r[0],tier:r[1],
+      tierLabel:{local:'GPU local',remote:'LMCache remote',miss:'prefill'}[r[1]],
+      ttft:r[2],tps:r[3],hit:r[4],prompt:r[5],output:r[6]}));
+    reqN=3;
+  }
+
+  // ---------- live stream (served by server.py) ----------
+  function connect(){
+    let es;
+    try{ es=new EventSource('/api/stream'); }catch(e){ return; }
+    es.onopen=()=>{live=true;$('#conn-dot').className='dot live';$('#conn-label').textContent='live · streaming';
+      $('#hint').innerHTML='● live from the pods via SSE. Send a prompt to watch KV blocks land.';
+      // clear seeded preview data so the live view starts clean
+      $('#a-feed').innerHTML='';$('#b-feed').innerHTML='';$('#hist').innerHTML='';
+      $('#out').innerHTML='<span style="color:var(--dim)">Send a prompt to watch the KV cache flow across tiers…</span>';
+      setTier(null);setKPIs({ttft:'—',tps:'—',hit:'—'});};
+    es.addEventListener('block',e=>{const d=JSON.parse(e.data);pushBlock(d.pod,d);});
+    es.addEventListener('flow',e=>{const d=JSON.parse(e.data);const feed=$('#flows');
+      const short=n=>String(n||'?').replace(/-[a-z0-9]{9,10}-[a-z0-9]{5}$/,'');
+      const svc={8000:'vLLM API',65432:'KV store',5557:'kv-events'}[d.port]||d.port;
+      const row=document.createElement('div');row.className='row';
+      row.innerHTML=`<span class="tok">${d.t}</span><span class="badge port-${d.port}">:${d.port} ${svc}</span>`+
+        `<span class="txt"><span class="flow-src">${escapeHtml(short(d.src))}</span> → <span class="flow-dst">${escapeHtml(short(d.dst))}</span></span>`+
+        `<span class="tok">${(d.verdict||'').toLowerCase()}</span>`;
+      feed.prepend(row);while(feed.children.length>30)feed.lastChild.remove();});
+    es.addEventListener('metrics',e=>{const d=JSON.parse(e.data);
+      if(d.a)setMetrics('a',d.a); if(d.b)setMetrics('b',d.b);
+      if(d.store){$('#store-mb').textContent=d.store.mb.toFixed(1);$('#store-held').textContent=d.store.held;$('#store-x').textContent=d.store.transfers;}
+      if(d.gpu!=null)$('#gpu-mem').textContent=d.gpu;});
+    es.onerror=()=>{/* keep preview data; EventSource auto-retries */};
+  }
+
+  // ---------- submit ----------
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  function setTarget(t){target=t;[...$('#target').children].forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));}
+
+  async function submit(prompt, tgt){
+    tgt = tgt || target;
+    const n=++reqN;
+    setTier(null);$('#out').innerHTML='<span class="cursor"></span>';
+    try{
+      const r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({prompt,target:tgt})});
+      if(!r.ok||!r.body) throw new Error('no server');
+      const rd=r.body.getReader(),dec=new TextDecoder();let buf='',out='';
+      for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+        let i;while((i=buf.indexOf('\n\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+2);
+          if(!line.startsWith('data:'))continue;const d=JSON.parse(line.slice(5));
+          if(d.token!=null){out+=d.token;$('#out').innerHTML=escapeHtml(out)+'<span class="cursor"></span>';}
+          if(d.done){$('#out').textContent=out;setTier(d.tier);setKPIs(d);
+            addHistory({n,target:d.pod||tgt,tier:d.tier,tierLabel:d.tierLabel,ttft:d.ttft,tps:d.tps,hit:d.hit,prompt,output:out});}
+        }}
+    }catch(err){ simulate(n,prompt,tgt); }   // offline / Artifact preview
+  }
+  function simulate(n,prompt,tgt){
+    tgt = tgt || target;
+    const tiers=[['miss','prefill',107,0],['local','GPU local',18,1900],['remote','LMCache remote',55,1900]];
+    const t=tiers[n%3], out='(preview) '+prompt.split(' ').slice(0,10).join(' ')+' … — served from '+t[1]+' tier.';
+    setTier(t[0]);setKPIs({ttft:t[2],tps:140,hit:t[3]});
+    let i=0;const iv=setInterval(()=>{$('#out').innerHTML=escapeHtml(out.slice(0,i+=3))+'<span class="cursor"></span>';
+      if(i>=out.length){clearInterval(iv);$('#out').textContent=out;
+        addHistory({n,target:tgt,tier:t[0],tierLabel:t[1],ttft:t[2],tps:140,hit:t[3],prompt,output:out});
+        pushBlock(tgt==='b'?'b':'a',{text:snip(prompt,46),tokens:16*(3+n%4),medium:'GPU',type:'stored'});}},18);
+  }
+
+  // ---------- wire up ----------
+  $('#target').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTarget(b.dataset.t);});
+  $('#send').addEventListener('click',()=>{const p=$('#prompt').value.trim();if(p)submit(p);});
+  $('#prompt').addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){const p=$('#prompt').value.trim();if(p)submit(p);}});
+  function toast(msg){let t=$('#toast');if(!t){t=document.createElement('div');t.id='toast';t.className='toast';document.body.appendChild(t);}
+    t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2800);}
+  function clearView(){$('#a-feed').innerHTML='';$('#b-feed').innerHTML='';$('#hist').innerHTML='';reqN=0;
+    $('#out').innerHTML='<span style="color:var(--dim)">Fresh setup. Send a prompt to watch KV blocks land…</span>';
+    setTier(null);setKPIs({ttft:'—',tps:'—',hit:'—'});
+    ['a','b'].forEach(p=>setMetrics(p,{stored:0,lhits:0,rw:0,rr:0}));
+    $('#store-held').textContent='0 tok · 0.0 MB';$('#store-x').textContent='0';$('#store-mb').textContent='0.0';}
+  $('#reset').addEventListener('click',async()=>{const b=$('#reset');b.disabled=true;b.textContent='Resetting…';
+    let note='LMCache + shared store cleared';
+    try{const r=await fetch('/api/reset',{method:'POST'});if(r.ok){note=(await r.json()).note||note;}else throw 0;}
+    catch(e){note='view cleared (preview — server offline)';}
+    clearView();b.disabled=false;b.textContent='Reset caches';toast('✓ '+note);});
+  $('#demo').addEventListener('click',async()=>{
+    // long shared prefix (nonce'd so every run starts cold); walk A -> A -> B -> A
+    const doc='The quick brown fox jumps over the lazy dog. '.repeat(120);
+    const P='[run '+Math.floor(Math.random()*1e4)+'] Summarize this reference document in one sentence: '+doc;
+    $('#prompt').value=P;
+    for(const tgt of ['a','a','b','a']){ setTarget(tgt); await submit(P,tgt); await sleep(1500); }
+  });
+
+  seed(); connect();
+})();
+</script>
