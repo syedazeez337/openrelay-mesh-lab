@@ -1,0 +1,7 @@
+# Dev-only extras — NOT part of the runtime mesh/observatory venv.
+# The lab .venv is kept minimal for the vLLM + KV-Observatory stack; plotting deps live here so they
+# don't bloat it. Install into a throwaway env or the system python, or (if you must) into the venv:
+#     pip install -r requirements-dev.txt
+#
+# Used by scripts/plot_crossover.py to render the crossover-sweep CSV.
+matplotlib>=3.7

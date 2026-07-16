@@ -79,6 +79,18 @@ ui/          KV Cache Observatory — FastAPI + SSE dashboard (live KV blocks, t
 phase0-baseline/  findings + the saved request payloads
 ```
 
+### Next: the crossover study
+
+Every latency comparison so far tied on localhost — fetching ~1500 tokens of KV costs about what
+recomputing the prefill costs (FINDINGS-5). [docs/CROSSOVER-PLAN.md](docs/CROSSOVER-PLAN.md) is the
+protocol for the missing finale: sweep `tc netem` (delay × bandwidth) on the store veth and prefix
+length to find the **crossover** — the network quality at which a compressed cross-instance KV fetch
+stops beating a full prefill recompute (cachegen's ~4× compression should push that point toward
+worse networks). Harness ready to run: `scripts/netem_kv.sh` · `scripts/crossover_sweep.py` ·
+`scripts/plot_crossover.py`. The prefix-hash router also now has **health-aware failover** (war story
+#5), so a dead shard costs a cross-instance fetch instead of a 502 — availability with the cache
+locality tradeoff kept honest.
+
 ## The KV Cache Observatory
 
 `scripts/mesh.sh start` brings the mesh up (gated, sequential — see war story #3) and serves a
@@ -110,7 +122,12 @@ other than what they claim; those are documented where they bit.
    pod will never release. GPU workloads on saturated nodes need `strategy: Recreate`.
 5. **Routing without health checks** — prefix-hash pins a prefix to a pod; if that pod dies, those
    requests 502 while Kubernetes self-heals. Production routers score prefix-affinity *and*
-   health/load — this lab's router earns that lesson the honest way (fix on the roadmap).
+   health/load. This lab earned that lesson the honest way, then **fixed it**: the router now marks a
+   backend unhealthy on a connect error/timeout or 5xx, re-probes it in the background, and (in
+   prefix-hash mode) falls back to the healthiest other backend — so a dead shard costs a
+   cross-instance fetch, not a 502. The fallback still *sacrifices cache locality for availability*
+   for that request, the same tradeoff llm-d makes; that honesty stays. See
+   `scripts/router.py` + `scripts/test_router_failover.py`.
 6. **Protocol archaeology** — vLLM's KV-event stream decoded from source (`kv_events.py`), not
    guesswork: msgspec `array_like` batches, tagged event maps, and ZMQ PUB/SUB's
    subscribe-before-publish rule.
@@ -133,10 +150,14 @@ Bare-host variant (no k8s): `scripts/start_store.sh`, `scripts/start_instance.sh
 
 ## Next
 
-- `tc netem` on the store path + the router over the LMCache mesh — turn the structural win
-  (fetches eliminated) into a visible TTFT win under realistic inter-node latency.
-- Health-aware failover in the router (war story #5), so a dead pod costs a 55 ms cross-instance
-  fetch instead of a 502.
+- **The crossover study (harness ready — see [docs/CROSSOVER-PLAN.md](docs/CROSSOVER-PLAN.md)):**
+  `tc netem` on the store path to find *where* a compressed-KV fetch stops beating a full prefill
+  recompute. Tooling: `scripts/netem_kv.sh` (sweeps delay×rate on the store veth),
+  `scripts/crossover_sweep.py` (cross-instance-fetch vs cold-prefill TTFT × prefix length),
+  `scripts/plot_crossover.py`. Turns the structural win (fetches eliminated) into a visible TTFT
+  boundary under realistic inter-node latency. Needs a supervised session (sudo for `tc`).
+- ~~Health-aware failover in the router~~ **— done** (war story #5): a dead pod now costs a
+  cross-instance fetch, not a 502; re-probe returns it to rotation. `scripts/test_router_failover.py`.
 - The precise router: subscribe to the KV-event streams, index which prefixes live where, route by
   longest-prefix match + load — what llm-d and production-stack do.
 - SGLang on the same workload: RadixAttention's radix-tree prefix reuse vs vLLM's block-hash
