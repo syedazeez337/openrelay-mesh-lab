@@ -1,4 +1,4 @@
-# OpenRelay Mesh Lab — a KV-cache-aware LLM inference mesh on one 6 GB laptop GPU
+# Mesh Lab — a KV-cache-aware LLM inference mesh on one 6 GB laptop GPU
 
 Two vLLM replicas share a KV cache through **LMCache** behind a **prefix-aware router**, on
 single-node **k3s** with the GPU **time-sliced** between pods, the pod network run by **Cilium**

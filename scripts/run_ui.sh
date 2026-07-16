@@ -5,8 +5,8 @@
 set -u
 export KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
 NS=mesh
-VENV=/home/aze/openrelay-mesh-lab/.venv/bin
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VENV="$ROOT/.venv/bin"
 
 # 0) deps (all ship inside the vllm-lab venv)
 if ! "$VENV/python" -c "import fastapi,uvicorn,httpx,zmq,msgspec,transformers" 2>/dev/null; then

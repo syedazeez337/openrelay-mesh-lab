@@ -3,7 +3,7 @@
 # Usage: start_instance.sh <port>
 set -euo pipefail
 PORT="${1:?usage: start_instance.sh <port>}"
-DIR=/home/aze/openrelay-mesh-lab
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VENV=/home/aze/vllm-lab/.venv
 
 # Two 0.5B instances must share one 6 GB card. --enforce-eager drops CUDA graphs

@@ -5,7 +5,7 @@
 #   MISS : --unique prepends a per-run nonce -> fresh prefix every run
 set -euo pipefail
 
-DIR="/home/aze/openrelay-mesh-lab"
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REQ="$DIR/phase0-baseline/req_a.json"
 
 python3 "$DIR/scripts/measure.py" --req "$REQ" --warmup 3 --runs 10 --label HIT

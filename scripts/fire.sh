@@ -12,7 +12,8 @@ set -euo pipefail
 
 LABEL="${1:-run}"
 VARIANT="${2:-a}"
-REQ="/home/aze/openrelay-mesh-lab/phase0-baseline/req_${VARIANT}.json"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REQ="$ROOT/phase0-baseline/req_${VARIANT}.json"
 
 printf '[%s / variant %s] ' "$LABEL" "$VARIANT"
 curl -sN -o /dev/null \

@@ -11,6 +11,7 @@ variant) while the engine is already warm -- isolating prefix caching from warmu
 """
 import json
 import sys
+from pathlib import Path
 
 variant = sys.argv[1] if len(sys.argv) > 1 else "a"
 
@@ -34,7 +35,7 @@ payload = {
     "stream": True,      # stream so we can timestamp the first token client-side (TTFT)
 }
 
-path = f"/home/aze/openrelay-mesh-lab/phase0-baseline/req_{variant}.json"
+path = str(Path(__file__).resolve().parent.parent / "phase0-baseline" / f"req_{variant}.json")
 with open(path, "w") as f:
     json.dump(payload, f)
 

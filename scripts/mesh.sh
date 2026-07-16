@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One switch for the whole OpenRelay observatory.
+# One switch for the whole mesh observatory.
 #   scripts/mesh.sh start    -> scale up the mesh (lmcache-server + vllm-a + vllm-b, gated) + start the UI
 #   scripts/mesh.sh stop     -> stop the UI + port-forwards, scale the mesh to 0 (frees GPU/RAM)
 #   scripts/mesh.sh restart  -> stop then start
@@ -9,10 +9,10 @@
 set -u
 export KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
 NS=mesh
-VENV=/home/aze/openrelay-mesh-lab/.venv/bin
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PIDS=/tmp/openrelay-ui.pids
-UILOG=/tmp/openrelay-ui.log
+VENV="$ROOT/.venv/bin"
+PIDS=/tmp/mesh-ui.pids
+UILOG=/tmp/mesh-ui.log
 
 wait_ready(){ # $1=label selector  $2=display name
   # 40 min ceiling: a kubelet image-GC eviction forces a ~20 min re-pull of the 13 GB image.
